@@ -1,0 +1,37 @@
+version: 0.2
+
+phases:
+  install:
+    runtime-versions:
+      python: 3.9
+    commands:
+      - echo "Installing dependencies for build phase..."
+      - pip install --upgrade pip
+      - pip install -r requirements.txt
+      - curl -sSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+      - aws eks update-kubeconfig --name $EKS_CLUSTER_NAME --region $AWS_REGION
+
+  pre_build:
+    commands:
+      - echo "Logging in to Amazon ECR..."
+      - aws ecr get-login-password --region $AWS_REGION | docker login --username AWS --password-stdin $AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com
+      - IMAGE_TAG=${CODEBUILD_RESOLVED_SOURCE_VERSION}
+      - IMAGE_URI=$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/$ECR_REPOSITORY:$IMAGE_TAG
+      - echo "Image URI: $IMAGE_URI"
+
+  build:
+    commands:
+      - echo "Building Docker image..."
+      - docker build -t $IMAGE_URI .
+      - echo "Pushing Docker image to ECR..."
+      - docker push $IMAGE_URI
+      - echo "Deploying with Helm..."
+      - helm upgrade --install $APP_NAME ./helm-chart           --namespace $APP_NAMESPACE           -f ./helm-chart/values.yaml           --set image.repository=$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/$ECR_REPOSITORY           --set image.tag=$IMAGE_TAG
+
+  post_build:
+    commands:
+      - echo "Build and Deployment completed successfully!"
+
+artifacts:
+  files:
+    - '**/*'
